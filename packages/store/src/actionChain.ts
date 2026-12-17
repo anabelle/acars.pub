@@ -36,6 +36,11 @@ export async function publishActionWithChain(params: {
     throw new Error("Cannot publish action: no airline exists. Create an airline first.");
   }
 
+  const authorPubkey = state.pubkey;
+  if (!authorPubkey) {
+    throw new Error("Cannot publish action: no active identity.");
+  }
+
   // Capture pre-action baseline for deterministic replay
   const baselineCheckpoint: Checkpoint = {
     schemaVersion: 1,
@@ -57,8 +62,6 @@ export async function publishActionWithChain(params: {
   let publishedEvent: NDKEvent | null = null;
 
   await enqueueSerialUpdate(async () => {
-    const authorPubkey = get().pubkey || "";
-
     // 1. Persist the intent BEFORE publishing — if the tab dies or the
     //    relay is down mid-publish, flushOutbox() re-sends it on next boot.
     // Skipped synchronously (no await) when storage is unavailable so the
@@ -79,7 +82,7 @@ export async function publishActionWithChain(params: {
 
     // 2. Publish (entry stays in the outbox on failure for later retry).
     const { publishAction } = await import("@acars/nostr");
-    const event = await publishAction(action, seq);
+    const event = await publishAction(action, seq, authorPubkey);
     if (outboxId != null) {
       await dequeueOutbox(outboxId).catch((e) =>
         console.warn("[ActionChain] Failed to clear outbox entry", e),
