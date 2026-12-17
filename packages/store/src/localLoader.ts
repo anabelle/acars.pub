@@ -119,7 +119,7 @@ export async function hydrateIdentityFromStorage(
       identityStatus: "ready",
       isLoading: false,
     });
-    void flushOutbox().catch((e) => console.warn("[Identity] Outbox flush failed", e));
+    void flushOutbox(pubkey).catch((e) => console.warn("[Identity] Outbox flush failed", e));
     return;
   }
 
@@ -185,5 +185,5 @@ export async function hydrateIdentityFromStorage(
 
   // Re-send any actions that were persisted to the outbox but never
   // successfully published before the app closed (< 24h old).
-  void flushOutbox().catch((e) => console.warn("[Identity] Outbox flush failed", e));
+  void flushOutbox(pubkey).catch((e) => console.warn("[Identity] Outbox flush failed", e));
 }

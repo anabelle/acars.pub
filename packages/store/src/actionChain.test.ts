@@ -145,6 +145,36 @@ describe("publishActionWithChain", () => {
     expect(mocks.dbMock.transaction).toHaveBeenCalled();
   });
 
+  it("keeps an intent bound to the original identity when the account changes before publish", async () => {
+    const store = {
+      airline: { id: "a1", ceoPubkey: "me" },
+      fleet: [],
+      routes: [],
+      timeline: [],
+      pubkey: "me",
+      actionSeq: 2,
+      actionChainHash: "",
+      latestCheckpoint: null,
+    } as unknown as AirlineState;
+    const action = { action: "TICK_UPDATE", payload: {} } as never;
+    mocks.publishActionMock.mockRejectedValueOnce(new Error("Action owner does not match"));
+
+    await expect(
+      publishActionWithChain({
+        action,
+        get: () => store,
+        set: () => {
+          store.pubkey = "other";
+        },
+      }),
+    ).rejects.toThrow("Action owner does not match");
+    expect(mocks.dbMock.outbox.add).toHaveBeenCalledWith(
+      expect.objectContaining({ action, pubkey: "me", seq: 2 }),
+    );
+    expect(mocks.publishActionMock).toHaveBeenCalledWith(action, 2, "me");
+    expect(mocks.dbMock.outbox.delete).not.toHaveBeenCalled();
+  });
+
   it("keeps the outbox entry when publishAction fails", async () => {
     mocks.publishActionMock.mockRejectedValueOnce(new Error("relay down"));
     const store: Partial<AirlineState> = {
@@ -227,6 +257,7 @@ describe("publishActionWithChain", () => {
       fleet: [],
       routes: [],
       timeline: [],
+      pubkey: "me",
       actionSeq: 0,
       actionChainHash: "",
       latestCheckpoint: null,

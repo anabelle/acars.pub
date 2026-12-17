@@ -95,6 +95,7 @@ function loadActionLog(options?: {
 function publishAction(
   action: GameActionEnvelope,
   seq?: number,
+  expectedAuthor?: string, // If provided, refuse to sign/publish using a different identity.
 ): Promise<NDKEvent>;
 function subscribeActions(options: {
   onEvent: (entry: ActionLogEntry) => void;

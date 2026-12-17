@@ -1,6 +1,7 @@
 import { type Checkpoint, createLogger, type FixedPoint, FP_ZERO, fpRaw } from "@acars/core";
 import type { NDKKind } from "@nostr-dev-kit/ndk";
 import { NDKEvent, NDKPublishError, type NDKFilter } from "@nostr-dev-kit/ndk";
+import { verifyEvent } from "nostr-tools/pure";
 import { ensureConnected, getNDK } from "./ndk.js";
 
 const logger = createLogger("Nostr");
@@ -406,9 +407,14 @@ export async function loadCatalogImages(): Promise<Map<string, CatalogImageRecor
  * dissolve, plus the funnel's route-open and assignment stages) are published
  * WITHOUT expiration and must never vanish from relays.
  */
-export async function publishAction(action: ActionEnvelope, seq?: number): Promise<NDKEvent> {
-  await ensureConnected();
+export async function publishAction(
+  action: ActionEnvelope,
+  seq?: number,
+  expectedAuthor?: string,
+): Promise<NDKEvent> {
   const ndk = getNDK();
+  const boundSigner = ndk.signer;
+  await ensureConnected();
 
   if (!ndk.signer) {
     throw new Error("No signer available. Call attachSigner() first.");
@@ -433,7 +439,36 @@ export async function publishAction(action: ActionEnvelope, seq?: number): Promi
     payload: action.payload,
   });
 
-  await withPublishRetry(() => event.publish(), { logger });
+  const assertSameSigner = () => {
+    if (!boundSigner || ndk.signer !== boundSigner) {
+      throw new Error("Action signer changed before publication");
+    }
+  };
+  if (expectedAuthor !== undefined) {
+    if (!expectedAuthor || !boundSigner || (await boundSigner.user()).pubkey !== expectedAuthor) {
+      throw new Error("Action owner does not match the signer");
+    }
+    assertSameSigner();
+    // Set the author before serialization so NDK never resolves it from the
+    // mutable global signer. An extension can change keys independently, so
+    // verify its returned signature against the original owner as well.
+    event.pubkey = expectedAuthor;
+    const unsignedEvent = await event.toNostrEvent();
+    assertSameSigner();
+    event.sig = await boundSigner.sign(unsignedEvent);
+    assertSameSigner();
+    if (!verifyEvent({ ...event.rawEvent() } as Parameters<typeof verifyEvent>[0])) {
+      throw new Error("Action signature does not match the owner");
+    }
+  }
+
+  await withPublishRetry(
+    () => {
+      if (expectedAuthor !== undefined) assertSameSigner();
+      return event.publish();
+    },
+    { logger },
+  );
   return event;
 }
 
